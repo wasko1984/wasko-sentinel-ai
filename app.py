@@ -1,11 +1,26 @@
 
 import os
 import time
+import re
+import io
+import html
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import streamlit as st
 from google import genai
 from google.genai import types
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+    HRFlowable,
+)
 
 
 # ============================================================
@@ -15,6 +30,7 @@ from google.genai import types
 APP_NAME = "WASKO Sentinel AI"
 DEFAULT_MODEL = "gemini-3.8-flash"
 MAX_ATTEMPTS = 3
+LOCAL_TIMEZONE = ZoneInfo("Africa/Lagos")
 
 st.set_page_config(
     page_title=APP_NAME,
@@ -30,136 +46,139 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-    .stApp {
-        background: #f4f7fb;
-    }
+.stApp {
+    background: #f4f7fb;
+}
 
-    [data-testid="stSidebar"] {
-        background: #0b1730;
-        border-right: 1px solid #20385c;
-    }
+[data-testid="stSidebar"] {
+    background: #0b1730;
+    border-right: 1px solid #20385c;
+}
 
-    [data-testid="stSidebar"] * {
-        color: #eaf4ff !important;
-    }
+[data-testid="stSidebar"] * {
+    color: #eaf4ff !important;
+}
 
-    .block-container {
-        padding-top: 2rem;
-        padding-bottom: 3rem;
-        max-width: 1250px;
-    }
+.block-container {
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+    max-width: 1250px;
+}
 
+.hero {
+    background: linear-gradient(120deg, #0b1730, #123c68);
+    padding: 32px;
+    border-radius: 18px;
+    color: white;
+    margin-bottom: 24px;
+    border: 1px solid #1e5b89;
+}
+
+.hero h1 {
+    color: white !important;
+    font-size: 34px;
+}
+
+.hero p {
+    color: #d5eaff !important;
+}
+
+.metric-card {
+    background: white;
+    border: 1px solid #dce6f1;
+    border-radius: 12px;
+    padding: 18px;
+    min-height: 105px;
+}
+
+.metric-label {
+    color: #64748b;
+    font-size: 13px;
+}
+
+.metric-value {
+    color: #123c68;
+    font-size: 25px;
+    font-weight: 800;
+    margin-top: 5px;
+}
+
+.section-title {
+    color: #10294a;
+    font-size: 22px;
+    font-weight: 700;
+}
+
+.history-card {
+    background: white;
+    border: 1px solid #dce6f1;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 12px;
+}
+
+div.stButton > button[kind="primary"] {
+    background: #087eaf;
+    border: none;
+    color: white;
+    border-radius: 9px;
+    font-weight: 700;
+    min-height: 46px;
+}
+
+div.stButton > button[kind="primary"]:hover {
+    background: #06658d;
+    color: white;
+}
+
+footer {
+    visibility: hidden;
+}
+
+@media (max-width: 768px) {
     .hero {
-        background: linear-gradient(120deg, #0b1730, #123c68);
-        padding: 32px;
-        border-radius: 18px;
-        color: white;
-        margin-bottom: 24px;
-        border: 1px solid #1e5b89;
+        padding: 22px;
     }
 
     .hero h1 {
-        color: white !important;
-        font-size: 34px;
-        margin-bottom: 8px;
+        font-size: 26px;
     }
-
-    .hero p {
-        color: #d5eaff !important;
-        font-size: 16px;
-    }
-
-    .section-card {
-        background: white;
-        border: 1px solid #dce6f1;
-        border-radius: 14px;
-        padding: 20px;
-        margin-bottom: 16px;
-    }
-
-    .section-title {
-        color: #10294a;
-        font-size: 21px;
-        font-weight: 700;
-        margin-bottom: 8px;
-    }
-
-    .metric-card {
-        background: white;
-        border: 1px solid #dce6f1;
-        border-radius: 12px;
-        padding: 18px;
-        min-height: 105px;
-    }
-
-    .metric-label {
-        color: #64748b;
-        font-size: 13px;
-    }
-
-    .metric-value {
-        color: #123c68;
-        font-size: 25px;
-        font-weight: 800;
-        margin-top: 5px;
-    }
-
-    .small-note {
-        color: #64748b;
-        font-size: 13px;
-    }
-
-    div.stButton > button[kind="primary"] {
-        background: #087eaf;
-        border: none;
-        color: white;
-        border-radius: 9px;
-        font-weight: 700;
-        min-height: 46px;
-    }
-
-    div.stButton > button[kind="primary"]:hover {
-        background: #06658d;
-        border: none;
-        color: white;
-    }
-
-    div[data-testid="stDownloadButton"] button {
-        border-radius: 9px;
-        border: 1px solid #087eaf;
-        color: #087eaf;
-    }
-
-    h1, h2, h3 {
-        color: #10294a;
-    }
-
-    footer {
-        visibility: hidden;
-    }
-
-    @media (max-width: 768px) {
-        .hero {
-            padding: 22px;
-        }
-
-        .hero h1 {
-            font-size: 26px;
-        }
-    }
+}
 </style>
 """, unsafe_allow_html=True)
+
+
+# ============================================================
+# SESSION STATE
+# ============================================================
+
+if "last_result" not in st.session_state:
+    st.session_state["last_result"] = None
+
+if "last_analysis_time" not in st.session_state:
+    st.session_state["last_analysis_time"] = None
+
+if "last_risk" not in st.session_state:
+    st.session_state["last_risk"] = None
+
+if "analysis_count" not in st.session_state:
+    st.session_state["analysis_count"] = 0
+
+if "analysis_history" not in st.session_state:
+    st.session_state["analysis_history"] = []
 
 
 # ============================================================
 # SYSTEM INSTRUCTION
 # ============================================================
 
+
 SYSTEM_INSTRUCTION = """
 You are WASKO Sentinel AI, a defensive cybersecurity assistant.
 
 Your purpose is to help people and organisations understand
-cybersecurity risks and take appropriate defensive action.
+cybersecurity risks, respond to incidents and implement
+appropriate mitigation measures.
 
 SUPPORTED TASKS:
 - Phishing and smishing email or SMS analysis.
@@ -170,6 +189,7 @@ SUPPORTED TASKS:
 - Possible cybersecurity incident assessment.
 - Cybersecurity education and awareness.
 - Defensive security recommendations.
+- Cybersecurity risk mitigation guidance.
 
 SECURITY RULES:
 
@@ -193,47 +213,53 @@ SECURITY RULES:
 8. Give defensive recommendations, not instructions for
    attacking systems or bypassing security controls.
 
-9. Advise users not to disclose PINs, passwords or OTPs
-   in response to unsolicited messages. Recommend independent
-   verification through official channels.
+9. Protect personal information in submitted material.
 
-10. Protect personal information in submitted material.
+REQUIRED REPORT FORMAT:
 
-RESPONSE FORMAT:
+### 1. Executive Assessment
+Summarise the cybersecurity issue and its potential impact.
 
-### 1. Executive assessment
-### 2. Risk level
+### 2. Risk Level
 Choose Critical, High, Medium, Low or Unclear.
-Explain why.
+Explain the reasons for the assessment.
 
-### 3. Evidence observed
-List actual indicators in the submission.
+### 3. Evidence Observed
+List the actual indicators identified in the submission.
 
-### 4. Why suspicious or insufficient
-Explain evidence and uncertainties.
+### 4. Why Suspicious or Insufficient
+Explain suspicious characteristics, evidence gaps
+and uncertainties.
 
-### 5. Recommended defensive actions
-Give clear, prioritised steps.
+### 5. Recommended Defensive Actions
+Provide immediate, prioritised actions the user should take.
 
-### 6. Limitations and confidence
+### 6. Mitigation Measures
+Provide practical measures to reduce, contain or eliminate
+the identified cybersecurity risk.
+
+Where relevant, organise mitigation into:
+
+- Immediate mitigation: actions to reduce immediate exposure.
+- Containment: steps to prevent further damage or spread.
+- Eradication and recovery: steps to remove the threat
+  and restore affected services safely.
+- Long-term prevention: controls, awareness training,
+  monitoring, patching and security improvements.
+
+Make mitigation recommendations appropriate to the
+specific incident. Do not invent technical findings.
+
+If no actual incident is established, provide preventive
+mitigation measures instead.
+
+### 7. Limitations and Confidence
 Explain what was and was not examined.
+Clearly state uncertainties and confidence limitations.
 
-Be professional, accurate, concise and educational.
+Be professional, accurate, practical and educational.
+Use clear Nigerian Hausa when the user requests Hausa.
 """
-
-
-# ============================================================
-# SESSION STATE
-# ============================================================
-
-if "last_result" not in st.session_state:
-    st.session_state["last_result"] = None
-
-if "last_analysis_time" not in st.session_state:
-    st.session_state["last_analysis_time"] = None
-
-if "analysis_count" not in st.session_state:
-    st.session_state["analysis_count"] = 0
 
 
 # ============================================================
@@ -249,7 +275,6 @@ def get_api_key():
 
     try:
         return st.secrets["GEMINI_API_KEY"]
-
     except Exception:
         return None
 
@@ -264,7 +289,6 @@ def build_user_prompt(material, analysis_type, language):
 
         language_instruction = """
 Respond entirely in clear Nigerian Hausa.
-
 Use familiar Hausa expressions.
 Explain technical English terms in brackets where useful.
 Make the explanation understandable to ordinary Nigerians.
@@ -292,7 +316,210 @@ Explain uncertainty and provide safe defensive recommendations.
 
 
 # ============================================================
-# TEMPORARY SERVER ERROR DETECTION
+# RISK LEVEL EXTRACTION
+# ============================================================
+
+def extract_risk_level(report):
+
+    pattern = (
+        r"(?:risk level|level of risk)"
+        r"\s*[:\-*\s]*"
+        r"(critical|high|medium|low|unclear)"
+    )
+
+    match = re.search(
+        pattern,
+        report,
+        re.IGNORECASE,
+    )
+
+    if match:
+        return match.group(1).capitalize()
+
+    return "Unclear"
+
+
+# ============================================================
+# PDF REPORT GENERATOR
+# ============================================================
+
+def generate_pdf_report(record):
+
+    buffer = io.BytesIO()
+
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=20 * mm,
+        leftMargin=20 * mm,
+        topMargin=20 * mm,
+        bottomMargin=20 * mm,
+        title="WASKO Sentinel AI Cybersecurity Report",
+        author="WASKO Sentinel AI",
+    )
+
+    styles = getSampleStyleSheet()
+
+    title_style = ParagraphStyle(
+        "ReportTitle",
+        parent=styles["Title"],
+        textColor=colors.HexColor("#123C68"),
+        fontSize=21,
+        leading=26,
+        spaceAfter=8,
+    )
+
+    heading_style = ParagraphStyle(
+        "ReportHeading",
+        parent=styles["Heading2"],
+        textColor=colors.HexColor("#087EAF"),
+        fontSize=12,
+        leading=16,
+        spaceBefore=12,
+        spaceAfter=6,
+    )
+
+    body_style = ParagraphStyle(
+        "ReportBody",
+        parent=styles["BodyText"],
+        fontSize=9,
+        leading=14,
+        spaceAfter=7,
+        wordWrap="CJK",
+    )
+
+    metadata_style = ParagraphStyle(
+        "Metadata",
+        parent=styles["BodyText"],
+        fontSize=9,
+        leading=15,
+        textColor=colors.HexColor("#334155"),
+    )
+
+    story = []
+
+    story.append(
+        Paragraph("WASKO SENTINEL AI", title_style)
+    )
+
+    story.append(
+        Paragraph(
+            "Cybersecurity Analysis Report",
+            heading_style,
+        )
+    )
+
+    story.append(
+        HRFlowable(
+            width="100%",
+            thickness=1,
+            color=colors.HexColor("#087EAF"),
+        )
+    )
+
+    story.append(Spacer(1, 12))
+
+    metadata = [
+        f"<b>Date and time:</b> {html.escape(record['date'])}",
+        f"<b>Analysis category:</b> {html.escape(record['category'])}",
+        f"<b>Response language:</b> {html.escape(record['language'])}",
+        f"<b>Risk level:</b> {html.escape(record['risk'])}",
+    ]
+
+    for item in metadata:
+        story.append(
+            Paragraph(item, metadata_style)
+        )
+
+    story.append(Spacer(1, 15))
+
+    story.append(
+        Paragraph("Full Analysis Findings", heading_style)
+    )
+
+    report = record["report"]
+
+    # Preserve the complete report while converting common
+    # Markdown formatting into readable PDF paragraphs.
+    for line in report.splitlines():
+
+        line = line.strip()
+
+        if not line:
+            story.append(Spacer(1, 5))
+            continue
+
+        if line.startswith("### "):
+
+            heading = html.escape(line[4:])
+
+            story.append(
+                Paragraph(heading, heading_style)
+            )
+
+        elif line.startswith("## "):
+
+            heading = html.escape(line[3:])
+
+            story.append(
+                Paragraph(heading, heading_style)
+            )
+
+        else:
+
+            safe_line = html.escape(line)
+
+            safe_line = re.sub(
+                r"\*\*(.*?)\*\*",
+                r"<b>\1</b>",
+                safe_line,
+            )
+
+            safe_line = re.sub(
+                r"\*(.*?)\*",
+                r"<i>\1</i>",
+                safe_line,
+            )
+
+            if safe_line.startswith("- "):
+                safe_line = "• " + safe_line[2:]
+
+            elif re.match(r"^\d+\.\s", safe_line):
+                pass
+
+            story.append(
+                Paragraph(safe_line, body_style)
+            )
+
+    story.append(Spacer(1, 20))
+
+    story.append(
+        HRFlowable(
+            width="100%",
+            thickness=0.7,
+            color=colors.HexColor("#CBD5E1"),
+        )
+    )
+
+    story.append(
+        Paragraph(
+            "Generated by WASKO Sentinel AI. "
+            "This report is an AI-assisted cybersecurity "
+            "decision-support document, not a substitute "
+            "for professional forensic investigation.",
+            metadata_style,
+        )
+    )
+
+    document.build(story)
+
+    buffer.seek(0)
+
+    return buffer.getvalue()
+
+
+# ============================================================
+# GEMINI TEMPORARY ERROR DETECTION
 # ============================================================
 
 def is_temporary_server_error(exc):
@@ -500,7 +727,8 @@ with st.sidebar:
         - 📋 Security alert and log analysis
         - 🚨 Incident assessment
         - 🌍 English and Hausa support
-        - 📄 Downloadable reports
+        - 📄 PDF reports
+        - 🗂️ Analysis history
         """
     )
 
@@ -520,7 +748,7 @@ with st.sidebar:
 
 
 # ============================================================
-# MAIN DASHBOARD HEADER
+# MAIN HEADER
 # ============================================================
 
 st.markdown(
@@ -575,10 +803,12 @@ with col2:
 with col3:
 
     st.markdown(
-        """
+        f"""
         <div class="metric-card">
-            <div class="metric-label">Analysis capabilities</div>
-            <div class="metric-value">05</div>
+            <div class="metric-label">Saved reports this session</div>
+            <div class="metric-value">
+                {len(st.session_state["analysis_history"])}
+            </div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -589,7 +819,7 @@ st.write("")
 
 
 # ============================================================
-# API CONFIGURATION CHECK
+# API CONFIGURATION
 # ============================================================
 
 api_key = get_api_key()
@@ -605,7 +835,7 @@ if not api_key:
 
 
 # ============================================================
-# ANALYSIS INPUT AREA
+# ANALYSIS INPUTS
 # ============================================================
 
 st.markdown(
@@ -636,9 +866,7 @@ language = st.selectbox(
 
 submitted_text = st.text_area(
     "Enter the message, URL text, alert, log or incident description",
-
     height=190,
-
     placeholder=(
         "Paste the suspicious message or cybersecurity "
         "information you want to analyse here..."
@@ -647,9 +875,7 @@ submitted_text = st.text_area(
 
 uploaded_image = st.file_uploader(
     "Upload a screenshot for analysis (optional)",
-
-    type=["png", "jpg", "jpeg", "exe", "webp"],
-
+    type=["png", "jpg", "jpeg", "webp"],
     help="Maximum file size: 10 MB.",
 )
 
@@ -718,6 +944,7 @@ if clear_clicked:
 
     st.session_state["last_result"] = None
     st.session_state["last_analysis_time"] = None
+    st.session_state["last_risk"] = None
 
     st.rerun()
 
@@ -760,10 +987,27 @@ if analyse_clicked:
                     image_mime=image_mime,
                 )
 
-            st.session_state["last_result"] = result
+            analysis_time = datetime.now(
+                LOCAL_TIMEZONE
+            ).strftime("%Y-%m-%d %H:%M:%S WAT")
 
-            st.session_state["last_analysis_time"] = (
-                datetime.now().strftime("%Y-%m-%d %H:%M")
+            risk = extract_risk_level(result)
+
+            record = {
+                "date": analysis_time,
+                "category": analysis_type,
+                "language": language,
+                "risk": risk,
+                "report": result,
+            }
+
+            st.session_state["last_result"] = result
+            st.session_state["last_analysis_time"] = analysis_time
+            st.session_state["last_risk"] = risk
+
+            st.session_state["analysis_history"].insert(
+                0,
+                record,
             )
 
             st.session_state["analysis_count"] += 1
@@ -780,37 +1024,25 @@ if analyse_clicked:
 
             error_text = str(exc).upper()
 
-            if (
-                "503" in error_text
-                or "UNAVAILABLE" in error_text
-            ):
+            if "503" in error_text or "UNAVAILABLE" in error_text:
 
                 st.caption(
                     "Technical category: temporary server unavailability."
                 )
 
-            elif (
-                "429" in error_text
-                or "RESOURCE_EXHAUSTED" in error_text
-            ):
+            elif "429" in error_text or "RESOURCE_EXHAUSTED" in error_text:
 
                 st.caption(
                     "Technical category: API usage limit or rate limit."
                 )
 
-            elif (
-                "401" in error_text
-                or "403" in error_text
-            ):
+            elif "401" in error_text or "403" in error_text:
 
                 st.caption(
                     "Technical category: API authentication or permission."
                 )
 
-            elif (
-                "404" in error_text
-                or "NOT_FOUND" in error_text
-            ):
+            elif "404" in error_text or "NOT_FOUND" in error_text:
 
                 st.caption(
                     "Technical category: model or resource not found."
@@ -824,7 +1056,7 @@ if analyse_clicked:
 
 
 # ============================================================
-# DISPLAY ANALYSIS REPORT
+# LATEST ANALYSIS REPORT
 # ============================================================
 
 if st.session_state["last_result"]:
@@ -832,30 +1064,127 @@ if st.session_state["last_result"]:
     st.divider()
 
     st.markdown(
-        '<div class="section-title">📊 Cybersecurity Analysis Report</div>',
+        '<div class="section-title">📊 Latest Cybersecurity Report</div>',
         unsafe_allow_html=True,
     )
 
-    st.caption(
-        "Generated: "
+    st.write(
+        "**Date and time:** "
         + str(st.session_state["last_analysis_time"])
+    )
+
+    st.write(
+        "**Risk level:** "
+        + str(st.session_state["last_risk"])
     )
 
     st.markdown(
         st.session_state["last_result"]
     )
 
+    latest_record = st.session_state["analysis_history"][0]
+
     st.download_button(
-        label="⬇️ Download Analysis Report",
+        label="⬇️ Download Latest Report as PDF",
 
-        data=st.session_state["last_result"],
+        data=generate_pdf_report(latest_record),
 
-        file_name="WASKO_Sentinel_AI_Report.md",
+        file_name="WASKO_Sentinel_AI_Latest_Report.pdf",
 
-        mime="text/markdown",
+        mime="application/pdf",
 
         use_container_width=True,
+
+        key="latest_pdf_download",
     )
+
+
+# ============================================================
+# ANALYSIS HISTORY
+# ============================================================
+
+st.divider()
+
+st.markdown(
+    '<div class="section-title">🗂️ Analysis History</div>',
+    unsafe_allow_html=True,
+)
+
+st.caption(
+    "Review previous successful analyses from this active session."
+)
+
+history = st.session_state["analysis_history"]
+
+if not history:
+
+    st.info(
+        "No analysis history yet. Complete an analysis to create your first report."
+    )
+
+else:
+
+    st.write(
+        f"**Total saved reports:** {len(history)}"
+    )
+
+    if st.button(
+        "🗑️ Clear All Analysis History",
+        key="clear_all_history",
+    ):
+
+        st.session_state["analysis_history"] = []
+        st.session_state["last_result"] = None
+        st.session_state["last_analysis_time"] = None
+        st.session_state["last_risk"] = None
+        st.session_state["analysis_count"] = 0
+
+        st.rerun()
+
+    for index, record in enumerate(history):
+
+        with st.expander(
+            f"{record['date']} | {record['category']} | Risk: {record['risk']}",
+            expanded=False,
+        ):
+
+            st.write(
+                "**Date and time:** "
+                + record["date"]
+            )
+
+            st.write(
+                "**Analysis category:** "
+                + record["category"]
+            )
+
+            st.write(
+                "**Selected language:** "
+                + record["language"]
+            )
+
+            st.write(
+                "**Risk assessment:** "
+                + record["risk"]
+            )
+
+            st.markdown("---")
+
+            st.markdown(
+                record["report"]
+            )
+
+            st.download_button(
+                label="⬇️ Download This Report as PDF",
+
+                data=generate_pdf_report(record),
+
+                file_name=f"WASKO_Sentinel_Report_{index + 1}.pdf",
+
+                mime="application/pdf",
+
+                key=f"history_pdf_{index}",
+            )
 
 
 # ============================================================
@@ -869,7 +1198,10 @@ st.markdown(
     <div style="text-align:center;padding:15px;color:#64748b;">
         <strong>🛡️ WASKO Sentinel AI</strong><br>
         Protecting People, Data and Critical Services.<br>
-        <small>Powered by Google Gemini AI | Defensive Cybersecurity Prototype</small>
+        <small>
+        Powered by Google Gemini AI |
+        Defensive Cybersecurity Prototype
+        </small>
     </div>
     """,
     unsafe_allow_html=True,
