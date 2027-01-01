@@ -447,7 +447,6 @@ if analyse_clicked:
 
             with st.spinner(
                 "Gemini is analysing your submission. "
-                "Temporary service errors will be retried automatically..."
             ):
 
                 result = analyse_with_gemini(
