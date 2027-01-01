@@ -918,11 +918,19 @@ st.info(
 )
 
 
+
 # ============================================================
-# ANALYSIS ACTION
+# ANALYSIS ACTION + OFFLINE DEMO MODE
 # ============================================================
 
-analyse_col, clear_col = st.columns([3, 1])
+demo_col, analyse_col, clear_col = st.columns([2, 3, 1])
+
+with demo_col:
+
+    demo_clicked = st.button(
+        "🧪 Load Sample Report",
+        use_container_width=True,
+    )
 
 with analyse_col:
 
@@ -948,6 +956,132 @@ if clear_clicked:
 
     st.rerun()
 
+
+# ============================================================
+# OFFLINE SAMPLE REPORT
+# ============================================================
+
+if demo_clicked:
+
+    sample_report = """
+### 1. Executive Assessment
+
+A suspicious SMS message claims that a bank account will
+be suspended unless the recipient immediately verifies
+their account through a supplied link.
+
+The message contains characteristics commonly associated
+with phishing and social engineering.
+
+This is a demonstration assessment using synthetic data.
+It is not a live investigation.
+
+### 2. Risk Level
+
+**High**
+
+The message uses urgency, threatens account suspension
+and encourages the recipient to follow an unverified link.
+
+### 3. Evidence Observed
+
+- Threat of immediate account suspension.
+- Urgent request to verify account information.
+- Unverified link in the message.
+- Pressure to take immediate action.
+
+### 4. Why Suspicious or Insufficient
+
+The message attempts to influence the recipient through
+fear and urgency.
+
+However, the sender identity, message headers and actual
+destination of the link have not been independently verified.
+
+### 5. Recommended Defensive Actions
+
+- Do not click the supplied link.
+- Do not provide passwords, PINs or OTPs.
+- Verify the message through the bank's official application
+  or a known official telephone number.
+- Report the suspicious message to the bank.
+- If credentials were disclosed, contact the bank immediately
+  and change affected credentials.
+
+### 6. Mitigation Measures
+
+**Immediate mitigation**
+
+- Stop interacting with the suspicious message.
+- Do not open attachments or follow its links.
+- Warn other potential recipients.
+
+**Containment**
+
+- Block or report the suspicious sender where appropriate.
+- If account details were disclosed, contact the bank
+  immediately to secure the account.
+
+**Eradication and recovery**
+
+- Change exposed passwords using a trusted device.
+- Revoke compromised sessions where possible.
+- Review recent account activity and report unauthorised
+  transactions to the bank.
+
+**Long-term prevention**
+
+- Enable multifactor authentication.
+- Provide phishing awareness training.
+- Use official banking applications and trusted contact
+  channels.
+- Establish a process for reporting suspicious messages.
+
+### 7. Limitations and Confidence
+
+This is a synthetic demonstration scenario.
+
+No external URL verification, sender authentication,
+bank account inspection or forensic investigation
+was performed.
+
+The High risk assessment is illustrative and is not
+a finding about an actual bank or victim.
+"""
+
+    analysis_time = datetime.now(
+        LOCAL_TIMEZONE
+    ).strftime("%Y-%m-%d %H:%M:%S WAT")
+
+    record = {
+        "date": analysis_time,
+        "category": "Phishing / Suspicious Email or SMS (Demo)",
+        "language": "English",
+        "risk": "High",
+        "report": sample_report,
+        "source": "Offline demonstration",
+    }
+
+    st.session_state["last_result"] = sample_report
+    st.session_state["last_analysis_time"] = analysis_time
+    st.session_state["last_risk"] = "High"
+
+    st.session_state["analysis_history"].insert(
+        0,
+        record,
+    )
+
+    st.session_state["analysis_count"] += 1
+
+    st.success(
+        "Sample report loaded. This is demonstration data, "
+        "not a live Gemini analysis."
+    )
+
+
+# ============================================================
+# LIVE GEMINI ANALYSIS
+# ============================================================
 
 if analyse_clicked:
 
@@ -999,6 +1133,7 @@ if analyse_clicked:
                 "language": language,
                 "risk": risk,
                 "report": result,
+                "source": "Gemini AI",
             }
 
             st.session_state["last_result"] = result
