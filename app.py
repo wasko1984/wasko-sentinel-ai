@@ -430,9 +430,7 @@ if not api_key:
 
 else:
 
-    st.success(
-        "Gemini API key detected. Your key is not displayed."
-    )
+    pass
 
 
 # ============================================================
