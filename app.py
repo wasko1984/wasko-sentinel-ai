@@ -544,17 +544,14 @@ if analyse_clicked:
             image_mime = uploaded_image.type
 
         try:
-
-            # No visible spinner or retry progress message.
-            # Temporary server errors are retried silently.
-
-            result = analyse_with_gemini(
-                api_key=api_key,
-                analysis_type=analysis_type,
-                language=language,
-                text_material=submitted_text.strip(),
-                image_bytes=image_bytes,
-                image_mime=image_mime,
+            with st.spinner("Gemini is analysing your submission..."):
+                result = analyse_with_gemini(
+                    api_key=api_key,
+                    analysis_type=analysis_type,
+                    language=language,
+                    text_material=submitted_text.strip(),
+                    image_bytes=image_bytes,
+                    image_mime=image_mime,
             )
 
             st.session_state["last_result"] = result
